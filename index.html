@@ -500,9 +500,10 @@ let SB_URL=localStorage.getItem('ht_sb_url')||SB_DEFAULT_URL,SB_KEY=localStorage
 function saveConfig(){SB_URL=document.getElementById('sbUrl').value.trim().replace(/\/$/,'');SB_KEY=document.getElementById('sbKey').value.trim();localStorage.setItem('ht_sb_url',SB_URL);localStorage.setItem('ht_sb_key',SB_KEY);sbOk=!!(SB_URL&&SB_KEY);closeModal('configModal');if(sbOk)toast('Connected')}
 function openConfig(){document.getElementById('sbUrl').value=SB_URL;document.getElementById('sbKey').value=SB_KEY;openModal('configModal')}
 function sbHeaders(){const h={'apikey':SB_KEY,'Content-Type':'application/json','Prefer':'resolution=merge-duplicates'};if(SB_KEY&&!SB_KEY.startsWith('sb_'))h['Authorization']='Bearer '+SB_KEY;return h;}
-async function sbPost(table,body){if(!sbOk)return;try{await fetch(`${SB_URL}/rest/v1/${table}`,{method:'POST',headers:sbHeaders(),body:JSON.stringify(body)})}catch(e){}}
+let _syncErrAt=0;
+async function sbPost(table,body,conflict){if(!sbOk)return;try{const u=`${SB_URL}/rest/v1/${table}`+(conflict?`?on_conflict=${conflict}`:'');const r=await fetch(u,{method:'POST',headers:sbHeaders(),body:JSON.stringify(body)});if(!r.ok){const t=await r.text();console.error('Sync write failed',table,r.status,t);const now=Date.now();if(now-_syncErrAt>4000){_syncErrAt=now;toast('Sync error '+r.status)}}}catch(e){console.error('Sync write error',table,e)}}
 async function sbGet(table,qs){if(!sbOk)return null;try{const r=await fetch(`${SB_URL}/rest/v1/${table}?${qs||'select=*'}`,{headers:sbHeaders()});if(!r.ok)return null;return await r.json()}catch(e){return null}}
-function pushSettings(){sbPost('app_state',{key:'settings',data:{target:parseInt(localStorage.getItem('ht_wt_target')||'8'),rest:getDefaultRest()}})}
+function pushSettings(){sbPost('app_state',{key:'settings',data:{target:parseInt(localStorage.getItem('ht_wt_target')||'8'),rest:getDefaultRest()}},'key')}
 async function pullAll(){
   if(!sbOk)return;
   const diet=await sbGet('diet_log','select=log_date,data');
@@ -532,9 +533,9 @@ function go(t){
 
 /* ====== DIET ====== */
 function getDiet(d){return JSON.parse(localStorage.getItem('ht_diet_'+(d||today()))||'null')||{slots:{},plan:{}}}
-function putDiet(data,d){localStorage.setItem('ht_diet_'+(d||today()),JSON.stringify(data));sbPost('diet_log',{log_date:d||today(),data})}
+function putDiet(data,d){localStorage.setItem('ht_diet_'+(d||today()),JSON.stringify(data));sbPost('diet_log',{log_date:d||today(),data},'log_date')}
 function getMealPlan(){return JSON.parse(localStorage.getItem('ht_mealplan')||'{}')}
-function putMealPlan(p){localStorage.setItem('ht_mealplan',JSON.stringify(p));sbPost('app_state',{key:'mealplan',data:p})}
+function putMealPlan(p){localStorage.setItem('ht_mealplan',JSON.stringify(p));sbPost('app_state',{key:'mealplan',data:p},'key')}
 
 function renderDiet(){
   const data=getDiet();
@@ -627,7 +628,7 @@ function saveMealPlan(){
 
 /* ====== WATER ====== */
 function getW(d){return JSON.parse(localStorage.getItem('ht_water_'+(d||today()))||'null')||{glasses:0,target:parseInt(localStorage.getItem('ht_wt_target')||'8')}}
-function putW(data,d){localStorage.setItem('ht_water_'+(d||today()),JSON.stringify(data));sbPost('water_log',{log_date:d||today(),glasses:data.glasses,target:data.target})}
+function putW(data,d){localStorage.setItem('ht_water_'+(d||today()),JSON.stringify(data));sbPost('water_log',{log_date:d||today(),glasses:data.glasses,target:data.target},'log_date')}
 function wAdd(n){const d=getW();d.glasses=Math.max(0,d.glasses+n);putW(d);drawRing()}
 function wSetTarget(v){const t=Math.max(1,parseInt(v)||8);localStorage.setItem('ht_wt_target',t);const d=getW();d.target=t;putW(d);pushSettings();drawRing()}
 
@@ -669,7 +670,7 @@ function drawRing(){
 
 /* ====== WORKOUT (Hevy-inspired) ====== */
 function getRoutines(){return JSON.parse(localStorage.getItem('ht_routines')||'[]')}
-function putRoutines(r){localStorage.setItem('ht_routines',JSON.stringify(r));sbPost('app_state',{key:'routines',data:r})}
+function putRoutines(r){localStorage.setItem('ht_routines',JSON.stringify(r));sbPost('app_state',{key:'routines',data:r},'key')}
 function getWoHist(){return JSON.parse(localStorage.getItem('ht_wo_hist')||'[]')}
 function putWoHist(h){localStorage.setItem('ht_wo_hist',JSON.stringify(h))}
 function getDefaultRest(){const v=localStorage.getItem('ht_default_rest');return v===null?60:parseInt(v)}
@@ -809,7 +810,7 @@ function finishWorkout(){
   const duration=Math.floor((Date.now()-activeWo.startTime)/60000);
   const entry={id:activeWo.id,date:today(),routineName:activeWo.routineName,duration,exercises:activeWo.exercises.map(e=>({name:e.name,sets:e.completedSets}))};
   const hist=getWoHist();hist.unshift(entry);putWoHist(hist);
-  sbPost('workouts',{id:entry.id,date:entry.date,data:entry});
+  sbPost('workouts',{id:entry.id,date:entry.date,data:entry},'id');
   clearInterval(restInterval);restRemaining=0;activeWo=null;
   toast('Workout saved');renderActiveWorkout();renderWoHistory();
 }
@@ -842,7 +843,7 @@ function saveWt(){
   const entry={id:uid(),date:d,weight:v};
   if(idx>=0)arr[idx]=entry;else arr.push(entry);
   arr.sort((a,b)=>b.date.localeCompare(a.date));
-  putWts(arr);sbPost('weight_log',{log_date:d,weight:v});
+  putWts(arr);sbPost('weight_log',{log_date:d,weight:v},'log_date');
   document.getElementById('wtVal').value='';
   const di=document.getElementById('wtDate');di.value=today();di.style.display='none';
   document.querySelectorAll('.date-chips .chip').forEach(c=>c.classList.toggle('active',c.dataset.day==='0'));
