@@ -176,6 +176,10 @@ select.fi{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns=
 .rest-default{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--card);border:1px solid var(--border);border-radius:var(--r-sm);padding:13px 15px;margin-bottom:12px;box-shadow:var(--shadow)}
 .rest-default .rl{font-size:13px;font-weight:500;color:var(--text2)}
 .rest-default .rh{font-family:var(--mono);font-size:9.5px;text-transform:uppercase;letter-spacing:0.6px;color:var(--text3);margin-top:2px}
+.date-chips{display:flex;gap:8px}
+.chip{flex:1;padding:10px 6px;border-radius:9px;border:1.5px solid var(--border);background:var(--card);font-size:13px;font-weight:600;font-family:var(--sans);color:var(--text2);cursor:pointer;transition:all var(--ease)}
+.chip:hover{border-color:var(--terra-line)}
+.chip.active{border-color:var(--terra);background:var(--terra-soft);color:var(--terra-dark)}
 .rest-default select{border:1.5px solid var(--border);border-radius:9px;padding:8px 32px 8px 13px;font-size:14px;font-family:var(--sans);color:var(--text);background:var(--card);cursor:pointer;appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M3 5l3 3 3-3' fill='none' stroke='%236B5D4A' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center}
 
 /* Active workout */
@@ -204,7 +208,8 @@ select.fi{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns=
 
 /* ===== TRENDS ===== */
 .chart-card{background:var(--card);border:1px solid var(--border);border-radius:var(--r);padding:18px;margin-bottom:12px;box-shadow:var(--shadow)}
-.chart-card canvas{width:100%!important}
+.chart-wrap{position:relative;width:100%}
+.chart-wrap canvas{position:absolute;inset:0;width:100%!important;height:100%!important}
 .heatmap{display:flex;flex-wrap:wrap;gap:3px}
 .hc{width:17px;height:17px;border-radius:4px;position:relative}
 .hc.good{background:var(--green)}.hc.poor{background:var(--terra-line)}.hc.empty{background:var(--border);opacity:0.5}
@@ -323,7 +328,7 @@ select.fi{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns=
     </div>
     <div class="card" id="dashWeekCard">
       <div class="card-t">This week at a glance</div>
-      <canvas id="weekChart" height="140"></canvas>
+      <div class="chart-wrap" style="height:180px"><canvas id="weekChart"></canvas></div>
     </div>
   </div>
 </div>
@@ -404,11 +409,17 @@ select.fi{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns=
     </div>
     <div class="card">
       <div class="card-t">Log weight</div>
-      <div class="fr">
-        <div class="fg"><label class="fl">Weight (kg)</label><input type="number" class="fi" id="wtVal" placeholder="72.5" step="0.1" min="20"></div>
-        <div class="fg"><label class="fl">Date</label><input type="date" class="fi" id="wtDate"></div>
+      <div class="fg"><label class="fl">Weight (kg)</label><input type="number" class="fi" id="wtVal" placeholder="72.5" step="0.1" min="20" inputmode="decimal"></div>
+      <div class="fg">
+        <label class="fl">Date</label>
+        <div class="date-chips">
+          <button type="button" class="chip active" data-day="0" onclick="pickWtDay(this,0)">Today</button>
+          <button type="button" class="chip" data-day="1" onclick="pickWtDay(this,1)">Yesterday</button>
+          <button type="button" class="chip" data-day="x" onclick="pickWtDay(this,'x')">Other</button>
+        </div>
+        <input type="date" class="fi" id="wtDate" style="display:none;margin-top:8px">
       </div>
-      <button class="btn" onclick="saveWt()">Save</button>
+      <button class="btn" onclick="saveWt()">Save weight</button>
     </div>
     <div style="margin-top:12px" id="wtLog"></div>
   </div>
@@ -424,13 +435,13 @@ select.fi{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns=
       <button class="tab-btn" onclick="showTrend('diet',this)">Diet</button>
     </div>
     <div id="trend-weight" class="trend-panel">
-      <div class="chart-card"><canvas id="chWeight" height="220"></canvas></div>
+      <div class="chart-card"><div class="chart-wrap" style="height:240px"><canvas id="chWeight"></canvas></div></div>
     </div>
     <div id="trend-workout" class="trend-panel" style="display:none">
-      <div class="chart-card"><canvas id="chWorkout" height="200"></canvas></div>
+      <div class="chart-card"><div class="chart-wrap" style="height:210px"><canvas id="chWorkout"></canvas></div></div>
     </div>
     <div id="trend-water" class="trend-panel" style="display:none">
-      <div class="chart-card"><canvas id="chWater" height="200"></canvas></div>
+      <div class="chart-card"><div class="chart-wrap" style="height:210px"><canvas id="chWater"></canvas></div></div>
     </div>
     <div id="trend-diet" class="trend-panel" style="display:none">
       <div class="chart-card">
@@ -490,6 +501,26 @@ function saveConfig(){SB_URL=document.getElementById('sbUrl').value.trim().repla
 function openConfig(){document.getElementById('sbUrl').value=SB_URL;document.getElementById('sbKey').value=SB_KEY;openModal('configModal')}
 function sbHeaders(){const h={'apikey':SB_KEY,'Content-Type':'application/json','Prefer':'resolution=merge-duplicates'};if(SB_KEY&&!SB_KEY.startsWith('sb_'))h['Authorization']='Bearer '+SB_KEY;return h;}
 async function sbPost(table,body){if(!sbOk)return;try{await fetch(`${SB_URL}/rest/v1/${table}`,{method:'POST',headers:sbHeaders(),body:JSON.stringify(body)})}catch(e){}}
+async function sbGet(table,qs){if(!sbOk)return null;try{const r=await fetch(`${SB_URL}/rest/v1/${table}?${qs||'select=*'}`,{headers:sbHeaders()});if(!r.ok)return null;return await r.json()}catch(e){return null}}
+function pushSettings(){sbPost('app_state',{key:'settings',data:{target:parseInt(localStorage.getItem('ht_wt_target')||'8'),rest:getDefaultRest()}})}
+async function pullAll(){
+  if(!sbOk)return;
+  const diet=await sbGet('diet_log','select=log_date,data');
+  if(diet)diet.forEach(r=>localStorage.setItem('ht_diet_'+r.log_date,JSON.stringify(r.data||{slots:{},plan:{}})));
+  const water=await sbGet('water_log','select=log_date,glasses,target');
+  if(water)water.forEach(r=>localStorage.setItem('ht_water_'+r.log_date,JSON.stringify({glasses:r.glasses,target:r.target})));
+  const wt=await sbGet('weight_log','select=log_date,weight');
+  if(wt){const a=wt.map(r=>({id:r.log_date,date:r.log_date,weight:r.weight}));a.sort((x,y)=>y.date.localeCompare(x.date));localStorage.setItem('ht_weights',JSON.stringify(a))}
+  const wo=await sbGet('workouts','select=id,date,data');
+  if(wo){const a=wo.map(r=>r.data).filter(Boolean);a.sort((x,y)=>(y.date||'').localeCompare(x.date||''));localStorage.setItem('ht_wo_hist',JSON.stringify(a))}
+  const st=await sbGet('app_state','select=key,data');
+  if(st)st.forEach(r=>{
+    if(r.key==='mealplan')localStorage.setItem('ht_mealplan',JSON.stringify(r.data||{}));
+    else if(r.key==='routines')localStorage.setItem('ht_routines',JSON.stringify(r.data||[]));
+    else if(r.key==='settings'&&r.data){if(r.data.target)localStorage.setItem('ht_wt_target',r.data.target);if(typeof r.data.rest!=='undefined')localStorage.setItem('ht_default_rest',String(r.data.rest))}
+  });
+}
+function rerenderActive(){const cur=allTabs.find(x=>document.getElementById('sec-'+x).classList.contains('active'))||'dashboard';go(cur)}
 
 /* ====== NAV ====== */
 const allTabs=['dashboard','diet','water','workout','weight','trends'];
@@ -503,7 +534,7 @@ function go(t){
 function getDiet(d){return JSON.parse(localStorage.getItem('ht_diet_'+(d||today()))||'null')||{slots:{},plan:{}}}
 function putDiet(data,d){localStorage.setItem('ht_diet_'+(d||today()),JSON.stringify(data));sbPost('diet_log',{log_date:d||today(),data})}
 function getMealPlan(){return JSON.parse(localStorage.getItem('ht_mealplan')||'{}')}
-function putMealPlan(p){localStorage.setItem('ht_mealplan',JSON.stringify(p))}
+function putMealPlan(p){localStorage.setItem('ht_mealplan',JSON.stringify(p));sbPost('app_state',{key:'mealplan',data:p})}
 
 function renderDiet(){
   const data=getDiet();
@@ -598,7 +629,7 @@ function saveMealPlan(){
 function getW(d){return JSON.parse(localStorage.getItem('ht_water_'+(d||today()))||'null')||{glasses:0,target:parseInt(localStorage.getItem('ht_wt_target')||'8')}}
 function putW(data,d){localStorage.setItem('ht_water_'+(d||today()),JSON.stringify(data));sbPost('water_log',{log_date:d||today(),glasses:data.glasses,target:data.target})}
 function wAdd(n){const d=getW();d.glasses=Math.max(0,d.glasses+n);putW(d);drawRing()}
-function wSetTarget(v){const t=Math.max(1,parseInt(v)||8);localStorage.setItem('ht_wt_target',t);const d=getW();d.target=t;putW(d);drawRing()}
+function wSetTarget(v){const t=Math.max(1,parseInt(v)||8);localStorage.setItem('ht_wt_target',t);const d=getW();d.target=t;putW(d);pushSettings();drawRing()}
 
 function fmtVol(ml){return ml<1000?`${ml} ml`:`${(ml/1000).toFixed(1).replace(/\.0$/,'')} L`}
 function getInsight(glasses,target){
@@ -638,11 +669,11 @@ function drawRing(){
 
 /* ====== WORKOUT (Hevy-inspired) ====== */
 function getRoutines(){return JSON.parse(localStorage.getItem('ht_routines')||'[]')}
-function putRoutines(r){localStorage.setItem('ht_routines',JSON.stringify(r))}
+function putRoutines(r){localStorage.setItem('ht_routines',JSON.stringify(r));sbPost('app_state',{key:'routines',data:r})}
 function getWoHist(){return JSON.parse(localStorage.getItem('ht_wo_hist')||'[]')}
 function putWoHist(h){localStorage.setItem('ht_wo_hist',JSON.stringify(h))}
 function getDefaultRest(){const v=localStorage.getItem('ht_default_rest');return v===null?60:parseInt(v)}
-function setDefaultRest(v){localStorage.setItem('ht_default_rest',String(parseInt(v)||0))}
+function setDefaultRest(v){localStorage.setItem('ht_default_rest',String(parseInt(v)||0));pushSettings()}
 
 let editingRoutineId=null;
 
@@ -778,7 +809,7 @@ function finishWorkout(){
   const duration=Math.floor((Date.now()-activeWo.startTime)/60000);
   const entry={id:activeWo.id,date:today(),routineName:activeWo.routineName,duration,exercises:activeWo.exercises.map(e=>({name:e.name,sets:e.completedSets}))};
   const hist=getWoHist();hist.unshift(entry);putWoHist(hist);
-  sbPost('workouts',entry);
+  sbPost('workouts',{id:entry.id,date:entry.date,data:entry});
   clearInterval(restInterval);restRemaining=0;activeWo=null;
   toast('Workout saved');renderActiveWorkout();renderWoHistory();
 }
@@ -797,6 +828,13 @@ function renderWoHistory(){
 function getWts(){return JSON.parse(localStorage.getItem('ht_weights')||'[]')}
 function putWts(a){localStorage.setItem('ht_weights',JSON.stringify(a))}
 
+function pickWtDay(btn,which){
+  document.querySelectorAll('.date-chips .chip').forEach(c=>c.classList.remove('active'));
+  btn.classList.add('active');
+  const di=document.getElementById('wtDate');
+  if(which==='x'){di.style.display='block';if(!di.value)di.value=today();try{di.showPicker&&di.showPicker()}catch(e){}}
+  else{di.style.display='none';const d=new Date();d.setDate(d.getDate()-which);di.value=d.toISOString().split('T')[0]}
+}
 function saveWt(){
   const v=parseFloat(document.getElementById('wtVal').value);if(!v||v<20){toast('Enter a valid weight');return}
   const d=document.getElementById('wtDate').value||today();
@@ -805,7 +843,10 @@ function saveWt(){
   if(idx>=0)arr[idx]=entry;else arr.push(entry);
   arr.sort((a,b)=>b.date.localeCompare(a.date));
   putWts(arr);sbPost('weight_log',{log_date:d,weight:v});
-  document.getElementById('wtVal').value='';toast('Saved');renderWt();
+  document.getElementById('wtVal').value='';
+  const di=document.getElementById('wtDate');di.value=today();di.style.display='none';
+  document.querySelectorAll('.date-chips .chip').forEach(c=>c.classList.toggle('active',c.dataset.day==='0'));
+  toast('Saved');renderWt();
 }
 
 function renderWt(){
@@ -960,7 +1001,8 @@ document.getElementById('todayDate').textContent=new Date().toLocaleDateString('
 document.getElementById('wtDate').value=today();
 document.getElementById('defRestSel').value=String(getDefaultRest());
 sbOk=!!(SB_URL&&SB_KEY);
-refreshDash();drawRing();
+(async()=>{if(sbOk){await pullAll();}document.getElementById('defRestSel').value=String(getDefaultRest());refreshDash();drawRing();})();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&sbOk){pullAll().then(rerenderActive)}});
 </script>
 </body>
 </html>
